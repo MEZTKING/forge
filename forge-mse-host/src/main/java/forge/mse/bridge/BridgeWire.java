@@ -41,6 +41,7 @@ public final class BridgeWire {
     private final CountDownLatch connected = new CountDownLatch(1);
     private final CountDownLatch written = new CountDownLatch(1);
     private final Object sendLock = new Object();
+    private final Object clientLock = new Object();
     private long count = 0;
     private volatile Writer client;
     private volatile Socket socket;
@@ -152,17 +153,20 @@ public final class BridgeWire {
         while (!closing) {
             try {
                 final Socket s = server.accept();
-                if (client != null) {         // someone is already watching
-                    closeQuietly(s);
-                    continue;
+                final Writer w;
+                synchronized (clientLock) {
+                    if (client != null) {         // someone is already watching
+                        closeQuietly(s);
+                        continue;
+                    }
+                    s.setTcpNoDelay(true);
+                    w = new BufferedWriter(new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8));
+                    socket = s;
+                    onConnect.run();
+                    client = w;
                 }
-                s.setTcpNoDelay(true);
-                final Writer w = new BufferedWriter(new OutputStreamWriter(s.getOutputStream(), StandardCharsets.UTF_8));
-                socket = s;
-                onConnect.run();
-                client = w;
                 connected.countDown();
-                daemon("mse-bridge-read", () -> read(s)).start();
+                daemon("mse-bridge-read", () -> read(s, w)).start();
             } catch (final IOException e) {
                 if (!closing) {
                     System.err.println("MSE bridge: " + e);
@@ -217,8 +221,7 @@ public final class BridgeWire {
         }
     }
 
-    private void read(final Socket s) {
-        final Writer mine = client;
+    private void read(final Socket s, final Writer mine) {
         try (BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
             while ((line = in.readLine()) != null) {
@@ -232,14 +235,14 @@ public final class BridgeWire {
                         message = e.getAsJsonObject();
                     }
                 } catch (final RuntimeException e) {
-                    // not JSON: answered below
+                    // not JSON: close connection immediately (blocks browser HTTP CSRF)
                 }
                 if (message == null || !message.has("t")) {
                     final JsonObject err = new JsonObject();
                     err.addProperty("t", "error");
                     err.addProperty("text", "Not a message (one JSON object with \"t\" a line): " + shorten(line));
                     send(err);
-                    continue;
+                    break;
                 }
                 try {
                     listener.accept(message);
@@ -256,12 +259,17 @@ public final class BridgeWire {
         lost(mine);
     }
 
-    private synchronized void lost(final Writer w) {
-        if (w == null || client != w) {
-            return;
+    private void lost(final Writer w) {
+        final Socket toClose;
+        synchronized (clientLock) {
+            if (w == null || client != w) {
+                return;
+            }
+            client = null;
+            toClose = socket;
+            socket = null;
         }
-        client = null;
-        closeQuietly(socket);
+        closeQuietly(toClose);
         if (!closing) {
             onDisconnect.run();
         }

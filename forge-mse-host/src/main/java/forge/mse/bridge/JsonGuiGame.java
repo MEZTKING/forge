@@ -755,8 +755,45 @@ public class JsonGuiGame extends AbstractGuiGame {
 
     // ================================================================== what the table sends
 
+    private static Integer optInt(final JsonElement e) {
+        if (e == null || !e.isJsonPrimitive()) {
+            return null;
+        }
+        try {
+            return e.getAsInt();
+        } catch (final RuntimeException ex) {
+            return null;
+        }
+    }
+
+    private static boolean optBool(final JsonElement e, final boolean def) {
+        if (e == null || !e.isJsonPrimitive()) {
+            return def;
+        }
+        try {
+            return e.getAsBoolean();
+        } catch (final RuntimeException ex) {
+            return def;
+        }
+    }
+
+    private static String optString(final JsonElement e) {
+        if (e == null || !e.isJsonPrimitive()) {
+            return null;
+        }
+        try {
+            return e.getAsString();
+        } catch (final RuntimeException ex) {
+            return null;
+        }
+    }
+
     private void onMessage(final JsonObject m) {
-        final String t = m.get("t").getAsString();
+        final String t = optString(m.get("t"));
+        if (t == null) {
+            error("Message \"t\" must be a string");
+            return;
+        }
         switch (t) {
             case "answer":
                 answer(m);
@@ -767,9 +804,13 @@ public class JsonGuiGame extends AbstractGuiGame {
             case "cancel":      // its second button (watching: the next speed, or one step while paused)
                 click(m, IGameController::selectButtonCancel);
                 break;
-            case "card":
+            case "card": {
+                final Integer id = optInt(m.get("id"));
+                if (id == null) {
+                    error("Card message is missing a numeric \"id\"");
+                    break;
+                }
                 click(m, c -> {
-                    final int id = m.get("id").getAsInt();
                     final CardView card = findCard(id);
                     if (card == null) {
                         refused("That card isn't there any more.", id, m);
@@ -778,15 +819,34 @@ public class JsonGuiGame extends AbstractGuiGame {
                     }
                 });
                 break;
-            case "player":
-                click(m, c -> c.selectPlayer(playerById(m.get("id").getAsInt()), null));
+            }
+            case "player": {
+                final Integer id = optInt(m.get("id"));
+                if (id == null) {
+                    error("Player message is missing a numeric \"id\"");
+                } else {
+                    click(m, c -> c.selectPlayer(playerById(id), null));
+                }
                 break;
-            case "stack":
-                click(m, c -> c.selectStackItem(stackItemById(m.get("id").getAsInt())));
+            }
+            case "stack": {
+                final Integer id = optInt(m.get("id"));
+                if (id == null) {
+                    error("Stack message is missing a numeric \"id\"");
+                } else {
+                    click(m, c -> c.selectStackItem(stackItemById(id)));
+                }
                 break;
-            case "mana":
-                click(m, c -> c.useMana(colour(m.get("colour").getAsString())));
+            }
+            case "mana": {
+                final String col = optString(m.get("colour"));
+                if (col == null) {
+                    error("Mana message is missing \"colour\"");
+                } else {
+                    click(m, c -> c.useMana(colour(col)));
+                }
                 break;
+            }
             case "ability":     // {card, index}: the same as answering the `ability` prompt of that card
                 ability(m);
                 break;
@@ -797,7 +857,7 @@ public class JsonGuiGame extends AbstractGuiGame {
                 click(m, IGameController::concede);
                 break;
             case "auto_pay":
-                autoPay = !m.has("on") || m.get("on").getAsBoolean();
+                autoPay = !m.has("on") || optBool(m.get("on"), true);
                 resend = true;
                 promptChanged();
                 break;
@@ -854,7 +914,11 @@ public class JsonGuiGame extends AbstractGuiGame {
 
     /** `answer` {prompt, value}: for a question that waits – or, true / false, the buttons of the prompt showing. */
     private void answer(final JsonObject m) {
-        final int id = m.get("prompt").getAsInt();
+        final Integer id = optInt(m.get("prompt"));
+        if (id == null) {
+            error("Answer is missing a numeric \"prompt\"");
+            return;
+        }
         final JsonElement value = m.has("value") ? m.get("value") : JsonNull.INSTANCE;
         final CompletableFuture<JsonElement> f = waiting.remove(id);
         if (f != null) {
@@ -868,15 +932,20 @@ public class JsonGuiGame extends AbstractGuiGame {
     }
 
     private void ability(final JsonObject m) {
-        final int card = m.get("card").getAsInt();
+        final Integer card = optInt(m.get("card"));
+        if (card == null) {
+            error("Ability message is missing a numeric \"card\"");
+            return;
+        }
         for (final Map.Entry<Integer, AbilityChoice> e : abilityPrompts.entrySet()) {
             if (e.getValue().card() == card) {
                 final CompletableFuture<JsonElement> f = waiting.remove(e.getKey());
                 abilityPrompts.remove(e.getKey());
                 if (f != null) {
                     final JsonArray a = new JsonArray();
-                    if (m.has("index") && !m.get("index").isJsonNull()) {
-                        a.add(m.get("index").getAsInt());
+                    final Integer idx = optInt(m.get("index"));
+                    if (idx != null) {
+                        a.add(idx);
                     }
                     f.complete(a);
                     return;
@@ -1509,14 +1578,14 @@ public class JsonGuiGame extends AbstractGuiGame {
         final Map<Integer, T> picked = new LinkedHashMap<>();
         if (value != null && value.isJsonArray()) {
             for (final JsonElement e : value.getAsJsonArray()) {
-                final int i = e.getAsInt();
-                if (i >= 0 && i < choices.size()) {
+                final Integer i = optInt(e);
+                if (i != null && i >= 0 && i < choices.size()) {
                     picked.put(i, choices.get(i));
                 }
             }
         } else if (value != null && value.isJsonPrimitive()) {
-            final int i = value.getAsInt();
-            if (i >= 0 && i < choices.size()) {
+            final Integer i = optInt(value);
+            if (i != null && i >= 0 && i < choices.size()) {
                 picked.put(i, choices.get(i));
             }
         }
@@ -1555,7 +1624,7 @@ public class JsonGuiGame extends AbstractGuiGame {
         if (c != null) {
             withShown(o, List.of(c), null);
         }
-        return ask("confirm", o, new JsonPrimitive(defaultIsYes)).getAsBoolean();
+        return optBool(ask("confirm", o, new JsonPrimitive(defaultIsYes)), defaultIsYes);
     }
 
     @Override
@@ -1564,7 +1633,7 @@ public class JsonGuiGame extends AbstractGuiGame {
         final JsonObject o = question(message);
         o.addProperty("title", title);
         o.add("options", options(List.of(yesButtonText, noButtonText), null));
-        return ask("confirm", o, new JsonPrimitive(defaultYes)).getAsBoolean();
+        return optBool(ask("confirm", o, new JsonPrimitive(defaultYes)), defaultYes);
     }
 
     @Override
@@ -1573,7 +1642,8 @@ public class JsonGuiGame extends AbstractGuiGame {
         final JsonObject o = question(message);
         o.addProperty("title", title);
         o.add("options", options(options, null));
-        return ask("option", o, new JsonPrimitive(defaultOption)).getAsInt();
+        final Integer chosen = optInt(ask("option", o, new JsonPrimitive(defaultOption)));
+        return chosen != null ? chosen : defaultOption;
     }
 
     @Override
@@ -1585,7 +1655,7 @@ public class JsonGuiGame extends AbstractGuiGame {
         o.add("options", options(inputOptions, null));
         final String first = inputOptions != null && !inputOptions.isEmpty() ? inputOptions.get(0) : initialInput;
         final JsonElement v = ask("text", o, first == null ? JsonNull.INSTANCE : new JsonPrimitive(first));
-        return v.isJsonNull() ? null : v.getAsString();
+        return v == null || v.isJsonNull() ? null : optString(v);
     }
 
     @Override
