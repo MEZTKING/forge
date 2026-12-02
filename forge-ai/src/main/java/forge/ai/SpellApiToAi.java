@@ -129,6 +129,7 @@ public enum SpellApiToAi {
             .put(ApiType.Meld, MeldAi.class)
             .put(ApiType.Mill, MillAi.class)
             .put(ApiType.MoveCounter, CountersMoveAi.class)
+            .put(ApiType.Mse, MseAi.class)
             .put(ApiType.MultiplePiles, CannotPlayAi.class)
             .put(ApiType.MultiplyCounter, CountersMultiplyAi.class)
             .put(ApiType.MustBlock, MustBlockAi.class)

@@ -760,7 +760,7 @@ public abstract class SpellAbility extends CardTraitBase implements ISpellAbilit
     }
 
     public boolean isCrew() {
-        return isKeyword(Keyword.CREW);
+        return isKeyword(Keyword.CREW) || hasParam("Crew");
     }
 
     public boolean isEquip() {

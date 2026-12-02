@@ -459,6 +459,10 @@ public enum CounterEnumType implements CounterType {
     TIMELESS("TIMELESS", 210, 180, 255, CounterAiCategory.Positive),
     CHARMED("CHARMED", 230, 120, 200, CounterAiCategory.Neutral),
     GEASS("GEASS", 120, 60, 180, CounterAiCategory.Neutral),
+    CODE("CODE", 230, 190, 60, CounterAiCategory.Positive),
+    DORMANT("DRMNT", 150, 140, 180, CounterAiCategory.Neutral),
+    COMMANDED("CMND", 190, 50, 80, CounterAiCategory.Neutral),
+    GEASSLEVEL("GEASSL", 160, 80, 220, CounterAiCategory.Positive),
 
     TOWER("tower", "TOWER", 0, 239, 255, CounterAiCategory.Positive),
 
