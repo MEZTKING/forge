@@ -2,3 +2,5 @@ forge.mse.ext.DrawCardEffect
 forge.mse.ext.CodeTakeByForceEffect
 forge.mse.ext.CodeContractEffect
 forge.mse.ext.GeassUseEffect
+forge.mse.ext.CodeImmortalityTickEffect
+forge.mse.ext.RagnarokConnectionEffect

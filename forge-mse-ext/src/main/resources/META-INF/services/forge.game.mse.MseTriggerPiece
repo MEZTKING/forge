@@ -1,3 +1,8 @@
 forge.mse.ext.TapDrawTrigger
 forge.mse.ext.FullHouseTrigger
 forge.mse.ext.ZeroRequiemTrigger
+forge.mse.ext.RunawayGeassCopyTrigger
+forge.mse.ext.WorldUnderGeassTrigger
+forge.mse.ext.BlackRebellionTrigger
+forge.mse.ext.RagnarokConnectionTrigger
+forge.mse.ext.EmperorNewWorldTrigger

@@ -6,10 +6,12 @@
 package forge.mse.ext;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import forge.game.CardTraitBase;
 import forge.game.Game;
@@ -31,6 +33,7 @@ import forge.game.staticability.StaticAbility;
 import forge.game.staticability.StaticAbilityMode;
 import forge.game.trigger.Trigger;
 import forge.game.trigger.TriggerHandler;
+import forge.game.zone.ZoneType;
 
 /**
  * Shared state-machine helpers for the Lelouch Code &amp; Geass system (Stage B,
@@ -38,6 +41,21 @@ import forge.game.trigger.TriggerHandler;
  */
 public final class CodeSystem {
     public static final int MAX_GEASS_LEVEL = 3;
+    public static final int RUNAWAY_GEASS_LEVEL = 4;
+
+    private static final String RUNAWAY_STATIC =
+            "Mode$ Continuous | Affected$ Card.Self | AddPower$ 3 | AddToughness$ 3 | AddKeyword$ Menace | "
+            + "Description$ Elevated Evolution (Runaway Geass: +3/+3 and menace)";
+    private static final String RUNAWAY_COPY_TRIG =
+            "Mode$ Mse | MseTrigger$ runaway-geass-copy | TriggerZones$ Battlefield | Execute$ RunawayCopyGeass | "
+            + "TriggerDescription$ Elevated Evolution (Whenever you activate a Geass ability of CARDNAME, copy it. "
+            + "You may choose new targets for the copy.)";
+    private static final String RUNAWAY_UPKEEP_TRIG =
+            "Mode$ Phase | Phase$ Upkeep | ValidPlayer$ You | TriggerZones$ Battlefield | Execute$ RunawayLoseLife | "
+            + "TriggerDescription$ Elevated Evolution (At the beginning of your upkeep, you lose 2 life.)";
+    private static final String RUNAWAY_EXILE_REP =
+            "Event$ Moved | ValidCard$ Card.Self | Origin$ Battlefield | ExcludeDestination$ Exile | "
+            + "ReplaceWith$ RunawayExile | Description$ Elevated Evolution (If CARDNAME would leave the battlefield, exile it instead.)";
 
     private static final String CODE_STATIC =
             "Mode$ Continuous | Affected$ Card.Self | Mse$ code-bearer | "
@@ -115,9 +133,54 @@ public final class CodeSystem {
         return false;
     }
 
+    /** True while the creature is in Elevated Evolution (Runaway Geass, 4th+ Geass use). */
+    public static boolean isRunawayGeass(final Card card) {
+        return card != null
+                && card.isCreature()
+                && card.getCounters(CounterEnumType.GEASSLEVEL) >= RUNAWAY_GEASS_LEVEL
+                && !isCodeBearer(card);
+    }
+
+    /** Counts how many differently-named Code bearers {@code player} controls on the battlefield. */
+    public static int countDistinctCodeBearers(final Player player) {
+        if (player == null) {
+            return 0;
+        }
+        final Set<String> names = new HashSet<>();
+        for (final Card c : player.getCardsIn(ZoneType.Battlefield)) {
+            if (isCodeBearer(c) && c.getName() != null) {
+                names.add(c.getName().toLowerCase(Locale.ROOT));
+            }
+        }
+        return names.size();
+    }
+
+    /** True when a trait belongs to Elevated Evolution (Runaway Geass). */
+    public static boolean isRunawayTrait(final CardTraitBase trait) {
+        if (trait == null) {
+            return false;
+        }
+        if (trait instanceof Trigger tr) {
+            final String exec = tr.getParam("Execute");
+            if ("RunawayCopyGeass".equals(exec) || "RunawayLoseLife".equals(exec)) {
+                return true;
+            }
+        }
+        if (trait instanceof ReplacementEffect re && "RunawayExile".equals(re.getParam("ReplaceWith"))) {
+            return true;
+        }
+        final String desc = trait.getParam("Description");
+        return desc != null && desc.contains("Elevated Evolution");
+    }
+
+    /** True when a trait should be stripped on Code inheritance (own Geass abilities and Runaway Geass). */
+    public static boolean isGeassOrRunawayTrait(final CardTraitBase trait) {
+        return isGeassTrait(trait) || isRunawayTrait(trait);
+    }
+
     /** Adds counters through Forge's counter table so replacements and triggers run cleanly. */
-    private static void putCounter(final Card card, final CounterEnumType type, final int n,
-                                   final Player actor, final SpellAbility cause) {
+    public static void putCounter(final Card card, final CounterEnumType type, final int n,
+                                  final Player actor, final SpellAbility cause) {
         if (card == null || n <= 0) {
             return;
         }
@@ -127,8 +190,45 @@ public final class CodeSystem {
     }
 
     /**
+     * Applies Elevated Evolution (Runaway Geass) once on the creature's 4th Geass activation:
+     * +3/+3, Menace, copies its own Geass activations, loses 2 life on upkeep, and exiles it if it leaves play.
+     */
+    public static void applyRunawayGeass(final Card card, final Player actor, final SpellAbility cause) {
+        if (card == null || !card.isInPlay() || isCodeBearer(card)) {
+            return;
+        }
+        final Game game = card.getGame();
+        final long ts = game.getNextTimestamp();
+        final Map<String, String> svars = new LinkedHashMap<>();
+        svars.put("RunawayCopyGeass", "DB$ CopySpellAbility | Defined$ TriggeredSpellAbility | MayChooseTarget$ True");
+        svars.put("RunawayLoseLife", "DB$ LoseLife | Defined$ You | LifeAmount$ 2");
+        svars.put("RunawayExile", "DB$ ChangeZone | Defined$ ReplacedCard | Origin$ Battlefield | Destination$ Exile");
+        for (final Map.Entry<String, String> e : svars.entrySet()) {
+            card.setSVar(e.getKey(), e.getValue());
+        }
+        card.addChangedSVars(svars, ts, 0);
+
+        final List<StaticAbility> statics = new ArrayList<>();
+        statics.add(StaticAbility.create(RUNAWAY_STATIC, card, card.getCurrentState(), false));
+        final List<Trigger> triggers = new ArrayList<>();
+        triggers.add(TriggerHandler.parseTrigger(RUNAWAY_COPY_TRIG, card, false, card.getCurrentState()));
+        triggers.add(TriggerHandler.parseTrigger(RUNAWAY_UPKEEP_TRIG, card, false, card.getCurrentState()));
+        final List<ReplacementEffect> reps = new ArrayList<>();
+        reps.add(ReplacementHandler.parseReplacement(RUNAWAY_EXILE_REP, card, false, card.getCurrentState()));
+
+        final ICardTraitChanges changes = card.addChangedCardTraits(
+                new ArrayList<>(), triggers, reps, statics, null, ts, 0);
+        card.addPerpetual(new PerpetualAbilities(ts, changes));
+        card.updateStateForView();
+        game.getAction().checkStaticAbilities(false);
+        game.getTriggerHandler().registerActiveTrigger(card, false);
+        game.fireEvent(new GameEventCardStatsChanged(card));
+    }
+
+    /**
      * Records a creature activating a Geass ability: removes Dormant to reach Geass Level 1,
-     * else advances Geass Level by 1 up to {@link #MAX_GEASS_LEVEL}.
+     * advances Geass Level up to 3 (Fully Awakened), and triggers Elevated Evolution (Runaway Geass)
+     * once on the 4th activation.
      */
     public static int recordGeassUse(final Card card, final Player actor, final SpellAbility cause) {
         if (card == null || isCodeBearer(card)) {
@@ -145,6 +245,9 @@ public final class CodeSystem {
         final int level = card.getCounters(CounterEnumType.GEASSLEVEL);
         if (level < MAX_GEASS_LEVEL) {
             putCounter(card, CounterEnumType.GEASSLEVEL, 1, actor, cause);
+        } else if (level == MAX_GEASS_LEVEL) {
+            putCounter(card, CounterEnumType.GEASSLEVEL, 1, actor, cause);
+            applyRunawayGeass(card, actor, cause);
         }
         return card.getCounters(CounterEnumType.GEASSLEVEL);
     }
@@ -246,10 +349,10 @@ public final class CodeSystem {
             taker.addPerpetual(new PerpetualKeywords(ts, addedKeywords, null, false));
         }
 
-        // Apply inherited non-Geass traits and strip taker's own Geass abilities in Layer 6 (perpetual).
+        // Apply inherited non-Geass traits and strip taker's own Geass / Runaway Geass traits in Layer 6 (perpetual).
         final ICardTraitChanges changes = taker.addChangedCardTraits(
                 addedAbilities, addedTriggers, addedReplacements, addedStatics,
-                CodeSystem::isGeassTrait, ts, 0);
+                CodeSystem::isGeassOrRunawayTrait, ts, 0);
         taker.addPerpetual(new PerpetualAbilities(ts, changes));
 
         // Clear taker's Geass Level, Dormant and Geass markers; mark as Code bearer.
