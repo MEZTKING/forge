@@ -6358,7 +6358,7 @@ public class Card extends GameEntity implements Comparable<Card>, IHasSVars, ITr
                 view.updateDamage(this);
             }
 
-            if (source.hasKeyword(Keyword.DEATHTOUCH)) {
+            if (source.hasKeyword(Keyword.DEATHTOUCH) && !hasKeyword("MseDeathtouchImmune")) {
                 setHasBeenDealtDeathtouchDamage(true);
                 damageType = DamageType.Deathtouch;
             }
