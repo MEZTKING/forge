@@ -1551,14 +1551,16 @@ public class JsonGuiGame extends AbstractGuiGame {
         }
     }
 
-    private static <T> JsonArray options(final List<T> choices, final FSerializableFunction<T, String> display) {
+    private <T> JsonArray options(final List<T> choices, final FSerializableFunction<T, String> display) {
         final JsonArray a = new JsonArray();
         if (choices != null) {
             int i = 0;
             for (final T c : choices) {
                 final JsonObject o = c instanceof TrackableObject ? thing(c) : new JsonObject();
                 o.addProperty("i", i++);
-                o.addProperty("text", display != null ? display.apply(c) : String.valueOf(c));
+                final boolean hiddenCard = c instanceof CardView cv && view != null && !view.maySee(cv);
+                o.addProperty("text", hiddenCard ? "Hidden card"
+                        : (display != null ? display.apply(c) : String.valueOf(c)));
                 a.add(o);
             }
         }
@@ -1815,12 +1817,16 @@ public class JsonGuiGame extends AbstractGuiGame {
     public List<CardView> manipulateCardList(final String title, final Iterable<CardView> cards,
             final Iterable<CardView> manipulable, final boolean toTop, final boolean toBottom, final boolean toAnywhere) {
         final List<CardView> all = new ArrayList<>();
+        final List<CardView> visible = new ArrayList<>();
         for (final CardView c : cards) {
             all.add(c);
+            if (view == null || view.maySee(c)) {
+                visible.add(c);
+            }
         }
         final JsonObject o = question(title);
         o.add("options", options(all, null));
-        withShown(o, all, null);
+        withShown(o, visible, null);
         o.add("movable", JsonView.ids(manipulable));
         o.addProperty("to_top", toTop);
         o.addProperty("to_bottom", toBottom);
