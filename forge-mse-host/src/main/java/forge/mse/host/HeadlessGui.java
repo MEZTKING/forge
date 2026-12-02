@@ -207,7 +207,14 @@ public class HeadlessGui implements IGuiBase {
     @Override
     public <T> List<T> order(final String title, final String top, final int remainingObjectsMin,
             final int remainingObjectsMax, final List<T> sourceChoices, final List<T> destChoices) {
-        return sourceChoices == null ? new ArrayList<>() : new ArrayList<>(sourceChoices);
+        final List<T> all = new ArrayList<>();
+        if (destChoices != null) {
+            all.addAll(destChoices);
+        }
+        if (sourceChoices != null) {
+            all.addAll(sourceChoices);
+        }
+        return all;
     }
 
     @Override

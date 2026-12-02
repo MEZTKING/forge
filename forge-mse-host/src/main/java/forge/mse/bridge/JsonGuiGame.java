@@ -33,6 +33,7 @@ import forge.game.GameOutcome;
 import forge.game.GameView;
 import forge.game.GameEntity;
 import forge.game.card.CardView;
+import forge.game.card.IHasCardView;
 import forge.game.combat.Combat;
 import forge.game.event.GameEvent;
 import forge.game.event.GameEventAttackersDeclared;
@@ -1481,6 +1482,9 @@ public class JsonGuiGame extends AbstractGuiGame {
         if (x instanceof StackItemView s) {
             o.addProperty("stack", s.getId());
         }
+        if (x instanceof IHasCardView hcv && hcv.getCardView() != null) {
+            o.add("card", JsonView.id(hcv.getCardView()));
+        }
         o.addProperty("name", String.valueOf(x));
         return o;
     }
@@ -1600,6 +1604,9 @@ public class JsonGuiGame extends AbstractGuiGame {
         if (things != null) {
             for (final Object x : things) {
                 all.add(x);
+                if (x instanceof IHasCardView hcv && hcv.getCardView() != null) {
+                    all.add(hcv.getCardView());
+                }
             }
         }
         if (reveal != null && reveal.getCards() != null) {
@@ -1761,16 +1768,23 @@ public class JsonGuiGame extends AbstractGuiGame {
     public <T> OrderResult<T> order(final String title, final String top, final int remainingObjectsMin,
             final int remainingObjectsMax, final List<T> sourceChoices, final List<T> destChoices, final CardView referenceCard,
             final boolean sideboardingMode, final boolean showRememberCheckbox) {
+        final List<T> all = new ArrayList<>();
+        if (destChoices != null) {
+            all.addAll(destChoices);
+        }
+        if (sourceChoices != null) {
+            all.addAll(sourceChoices);
+        }
         final JsonObject o = question(title);
         o.addProperty("top", top);
         o.addProperty("leave_min", remainingObjectsMin);
         o.addProperty("leave_max", remainingObjectsMax);
-        o.add("options", options(sourceChoices, null));
-        withShown(o, sourceChoices, null);
+        o.add("options", options(all, null));
+        withShown(o, all, null);
         o.add("card", JsonView.id(referenceCard));
         // the default: everything, in the order given (leaving behind what must be left)
-        final int take = Math.max(0, sourceChoices.size() - Math.max(0, remainingObjectsMin));
-        return new OrderResult<>(pick(sourceChoices, ask("order", o, indexes(0, take))), false);
+        final int take = Math.max(0, all.size() - Math.max(0, remainingObjectsMin));
+        return new OrderResult<>(pick(all, ask("order", o, indexes(0, take))), false);
     }
 
     /** Not asked (one game a match: nothing to swap between games): the deck stays as it is. */
